@@ -42,27 +42,32 @@ jobs:
 
       - name: Configure Supabase keys (optional)
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          RAW_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          RAW_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
+          CLEAN_URL=$(printf '%s' "$RAW_SUPABASE_URL" | tr -d '[:space:]')
+          CLEAN_KEY=$(printf '%s' "$RAW_SUPABASE_ANON_KEY" | tr -d '[:space:]')
           : > .env
-          if [ -n "$SUPABASE_URL" ]; then
-            printf "SUPABASE_URL=%s\n" "$SUPABASE_URL" >> .env
-          fi
-          if [ -n "$SUPABASE_ANON_KEY" ]; then
-            printf "SUPABASE_ANON_KEY=%s\n" "$SUPABASE_ANON_KEY" >> .env
-          fi
-          if [ -s .env ]; then
-            echo "Injected configured Supabase secret(s) into .env."
+          if [ -n "$CLEAN_URL" ]; then
+            printf "SUPABASE_URL=%s\n" "$CLEAN_URL" >> .env
+            echo "SUPABASE_URL secret provided (length: ${#CLEAN_URL})."
           else
+            echo "SUPABASE_URL secret not set; falling back to .env.example."
+          fi
+          if [ -n "$CLEAN_KEY" ]; then
+            printf "SUPABASE_ANON_KEY=%s\n" "$CLEAN_KEY" >> .env
+            echo "SUPABASE_ANON_KEY secret provided (length: ${#CLEAN_KEY})."
+          else
+            echo "SUPABASE_ANON_KEY secret not set; falling back to .env.example."
+          fi
+          if [ ! -s .env ]; then
             rm -f .env
-            echo "No GitHub Supabase secrets set; using .env.example defaults."
           fi
 
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon --no-build-cache
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
