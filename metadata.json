@@ -1,0 +1,6 @@
+{
+  "name": "ClassTrack",
+  "description": "Smart college academic tracker — Every Class. Every Task. Nothing Missed. Adaptive dashboard, timetable, attendance, assignments, lab records, vault, and Supabase-ready auth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
