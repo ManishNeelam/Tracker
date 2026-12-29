@@ -390,32 +390,46 @@ fun VaultScreen(uiState: ClassTrackUiState) {
             }
         }
 
-        items(filtered, key = { it.id }) { file ->
-            SurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = if (file.fileName.endsWith(".pdf")) Icons.Outlined.PictureAsPdf else Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp),
+        if (filtered.isEmpty()) {
+            item {
+                SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("No files for your current subjects", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Demo subject PDFs are automatically hidden once you upload your own timetable.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(file.title, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "${file.subjectCode} · ${file.sizeLabel} · ${file.updatedLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+            }
+        } else {
+            items(filtered, key = { it.id }) { file ->
+                SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (file.fileName.endsWith(".pdf")) Icons.Outlined.PictureAsPdf else Icons.Outlined.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(file.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "${file.subjectCode} · ${file.sizeLabel} · ${file.updatedLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        StatusPill(
+                            text = file.category,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    StatusPill(
-                        text = file.category,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

@@ -40,6 +40,21 @@ jobs:
             fi
           fi
 
+      - name: Check Firebase config (for AI timetable extraction)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GitHub Secret."
+            else
+              echo "::warning::app/google-services.json is missing! Gemini AI timetable upload requires it."
+            fi
+          else
+            echo "app/google-services.json found."
+          fi
+
       - name: Configure Supabase keys
         env:
           RAW_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}

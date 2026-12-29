@@ -220,6 +220,7 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
                 supabaseAuth = SupabaseAuthClient(baseUrl = resolvedUrl, anonKey = resolvedKey)
                 supabaseTimetable = SupabaseTimetableRepository(baseUrl = resolvedUrl, anonKey = resolvedKey)
 
+                val validSubjectCodes = savedSubjects.map { it.code.trim().uppercase() }.toSet()
                 _uiState.update { state ->
                     state.copy(
                         isHydrated = true,
@@ -241,6 +242,7 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
                         assignments = savedAssignments,
                         exams = savedExams,
                         labs = savedLabs,
+                        vaultFiles = DemoSeedData.vaultFiles.filter { f -> f.subjectCode.trim().uppercase() in validSubjectCodes },
                         notificationPrefs = prefs.notificationPrefs,
                         sharedBundles = mergedBundles,
                         activeShareCode = prefs.activeShareCode,
@@ -1007,15 +1009,40 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         periods: List<ClassPeriodItem>,
         toast: String,
     ) {
+        val validCodes = subjects.map { it.code.trim().uppercase() }.toSet()
+        val keptAssignments = savedAssignments.filter { it.subjectCode.trim().uppercase() in validCodes }
+        val keptExams = savedExams.filter { it.subjectCode.trim().uppercase() in validCodes }
+        val labSubjectIds = periods.filter { it.isLab }.map { it.subjectId }.toSet()
+        val labSubjects = subjects.filter {
+            it.id in labSubjectIds ||
+                it.code.endsWith("L", ignoreCase = true) ||
+                it.name.contains("lab", ignoreCase = true)
+        }
+        val dateKey = todayDateKey()
+        val syncedLabs = labSubjects.map { sub ->
+            LabExperimentItem(
+                id = "lab_${sub.code.lowercase().replace(Regex("[^a-z0-9]"), "")}_1",
+                subjectCode = sub.code,
+                subjectName = sub.name,
+                number = 1,
+                title = "${sub.name} — Exp 1 (tap to edit)",
+                dateIso = dateKey,
+            )
+        }
+
         viewModelScope.launch {
             prefsRepo.saveSubjectsAndTimetable(subjects, periods)
             prefsRepo.saveDailyLogs(emptyList())
+            prefsRepo.saveAssignments(keptAssignments)
+            prefsRepo.saveExams(keptExams)
+            prefsRepo.saveLabs(syncedLabs)
             _uiState.update {
                 it.copy(
                     pendingReplace = null,
                     uploadedFile = null,
                     extractionState = TimetableExtractionState.Idle,
                     selectedDayOfWeek = periods.firstOrNull()?.dayOfWeek ?: 1,
+                    vaultFiles = DemoSeedData.vaultFiles.filter { f -> f.subjectCode.trim().uppercase() in validCodes },
                     statusToastMessage = toast,
                 )
             }

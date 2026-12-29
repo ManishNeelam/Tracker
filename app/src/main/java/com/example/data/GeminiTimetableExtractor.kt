@@ -124,6 +124,15 @@ class GeminiTimetableExtractor {
         context: Context,
         file: UploadedTimetableFile,
     ): ExtractionOutput = withContext(Dispatchers.IO) {
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(context) }
+        }
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            error(
+                "Firebase AI isn't initialized in this APK (app/google-services.json missing in build). " +
+                    "Use AI Upload inside the AI Studio preview, or add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
+            )
+        }
         val uri = Uri.parse(file.uriString)
         val inputContent = if (file.isPdf) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }

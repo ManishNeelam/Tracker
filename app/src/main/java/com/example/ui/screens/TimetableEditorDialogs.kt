@@ -382,7 +382,7 @@ fun SafeReplaceReviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Replacing your active schedule with ${pending.sourceLabel} will reset attendance counters for the newly imported courses.",
+                    text = "Replacing your schedule with ${pending.sourceLabel} updates your Daily Tracker, Attendance, Lab Records, Assignments, Exams, and Vault to match the imported subjects.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
