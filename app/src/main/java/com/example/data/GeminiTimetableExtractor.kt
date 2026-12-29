@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
@@ -113,56 +115,129 @@ class GeminiTimetableExtractor {
     private val extractionPrompt = """
         Analyze this college timetable image or PDF carefully and extract EVERY class period for Monday through Saturday.
         Rules:
-        - Map Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5, Saturday=6. Ignore breaks/lunch.
-        - Convert all times to 24-hour HH:mm format (e.g., 2:00 PM -> 14:00).
+        - Map Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5, Saturday=6. Ignore Break and Lunch columns.
+        - Convert all times to 24-hour HH:mm format (e.g., 9:00 -> 09:00, 1:55 -> 13:55, 2:00 PM -> 14:00). Note that afternoon slots written as 01:00–05:00 in college timetables are PM (13:00–17:00).
+        - Read the SUBJECT/LAB LEGEND table at the bottom (if present) to expand abbreviations (e.g., ECA, CS, CPA, LDIC, DDHDL-II) into full subject names and faculty names.
+        - If a cell has split batches (e.g., "PCB Lab B1/LDIC Lab B2"), keep the combined label clearly or include the lab code, and mark periodType = "Lab" and isMergedLab = true if it spans 2+ consecutive slots.
+        - Read the default classroom/room number from the header (e.g., "Room No.: 221 MB") and apply it to theory periods unless another room/lab room is listed in the legend.
         - CRITICAL: Detect merged cells spanning 2 or 3 consecutive hours (especially Lab/Practical sessions) as ONE single entry with the full startTime to endTime span and set isMergedLab = true and periodType = "Lab".
-        - Extract subjectCode, subjectName, facultyName, room, and periodType accurately. Use empty string if faculty or room is not shown.
-        - Keep subject codes concise and consistent across repeated occurrences of the same course.
+        - Keep subject codes concise, uppercase, and consistent across repeated occurrences of the same course.
     """.trimIndent()
+
+    companion object {
+        fun isFirebaseReady(context: Context): Boolean {
+            if (FirebaseApp.getApps(context).isNotEmpty()) return true
+            return runCatching { FirebaseApp.initializeApp(context) != null }.getOrDefault(false) &&
+                FirebaseApp.getApps(context).isNotEmpty()
+        }
+
+        fun currentFirebaseProjectId(context: Context): String {
+            return runCatching {
+                FirebaseApp.getApps(context).firstOrNull()?.options?.projectId.orEmpty()
+            }.getOrDefault("")
+        }
+
+        /**
+         * Parses a standard google-services.json file and initializes the default FirebaseApp
+         * at runtime on APKs built without bundling google-services.json.
+         */
+        fun initializeFromGoogleServicesJson(context: Context, rawJson: String): Result<String> = runCatching {
+            val root = JSONObject(rawJson.trim())
+            val projectInfo = root.optJSONObject("project_info")
+                ?: error("Missing project_info in google-services.json.")
+            val projectId = projectInfo.optString("project_id").trim()
+            val projectNumber = projectInfo.optString("project_number").trim()
+            val storageBucket = projectInfo.optString("storage_bucket").trim()
+            val clients = root.optJSONArray("client")
+                ?: error("Missing client array in google-services.json.")
+            if (clients.length() == 0) error("No Android client entry found in google-services.json.")
+
+            val targetPkg = context.packageName
+            var selected = clients.optJSONObject(0)
+            for (i in 0 until clients.length()) {
+                val c = clients.optJSONObject(i) ?: continue
+                val pkg = c.optJSONObject("client_info")
+                    ?.optJSONObject("android_client_info")
+                    ?.optString("package_name")
+                    .orEmpty()
+                if (pkg == targetPkg) {
+                    selected = c
+                    break
+                }
+            }
+            val appId = selected?.optJSONObject("client_info")?.optString("mobilesdk_app_id")?.trim().orEmpty()
+            val apiKey = selected?.optJSONArray("api_key")?.optJSONObject(0)?.optString("current_key")?.trim().orEmpty()
+
+            if (projectId.isBlank() || appId.isBlank() || apiKey.isBlank()) {
+                error("google-services.json is missing project_id, mobilesdk_app_id, or api_key.")
+            }
+
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                val options = FirebaseOptions.Builder()
+                    .setProjectId(projectId)
+                    .setApplicationId(appId)
+                    .setApiKey(apiKey)
+                    .apply {
+                        if (projectNumber.isNotBlank()) setGcmSenderId(projectNumber)
+                        if (storageBucket.isNotBlank()) setStorageBucket(storageBucket)
+                    }
+                    .build()
+                FirebaseApp.initializeApp(context, options)
+            }
+            projectId
+        }
+    }
 
     suspend fun extractTimetable(
         context: Context,
         file: UploadedTimetableFile,
     ): ExtractionOutput = withContext(Dispatchers.IO) {
-        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
-            runCatching { com.google.firebase.FirebaseApp.initializeApp(context) }
-        }
-        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        if (!isFirebaseReady(context)) {
             error(
-                "Firebase AI isn't initialized in this APK (app/google-services.json missing in build). " +
-                    "Use AI Upload inside the AI Studio preview, or add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
+                "Firebase AI isn't initialized in this APK yet. " +
+                    "Import google-services.json below, or use the Manual Editor / Batch Share code."
             )
         }
         val uri = Uri.parse(file.uriString)
-        val inputContent = if (file.isPdf) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Could not open the selected PDF file.")
-            if (bytes.isEmpty()) error("The selected PDF appears to be empty.")
-            if (bytes.size > MAX_INLINE_BYTES) {
-                error("PDF exceeds 18 MB limit. Please upload a smaller file or screenshot.")
-            }
-            content {
-                inlineData(bytes, "application/pdf")
-                text(extractionPrompt)
-            }
-        } else {
-            val bitmap = decodeScaledBitmap(context, uri)
-                ?: error("Could not decode the selected image. Try PNG or JPG.")
-            content {
-                image(bitmap)
-                text(extractionPrompt)
-            }
-        }
-
-        val (jsonString, modelName) = runWithFallback { model, name ->
-            val buffer = StringBuilder()
-            model.generateContentStream(inputContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        val inputContent = try {
+            if (file.isPdf) {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Could not open the selected PDF file. Please pick it again.")
+                if (bytes.isEmpty()) error("The selected PDF appears to be empty.")
+                if (bytes.size > MAX_INLINE_BYTES) {
+                    error("PDF exceeds 18 MB limit. Please upload a smaller file or screenshot.")
+                }
+                content {
+                    inlineData(bytes, "application/pdf")
+                    text(extractionPrompt)
+                }
+            } else {
+                val bitmap = decodeScaledBitmap(context, uri)
+                    ?: error("Could not decode the selected image. Try PNG or JPG.")
+                content {
+                    image(bitmap)
+                    text(extractionPrompt)
                 }
             }
-            buffer.toString() to name
+        } catch (e: SecurityException) {
+            error("Android revoked access to this file. Tap Swap and pick the timetable again.")
+        }
+
+        val (jsonString, modelName) = try {
+            runWithFallback { model, name ->
+                val buffer = StringBuilder()
+                model.generateContentStream(inputContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
+                }
+                buffer.toString() to name
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error(friendlyExtractionError(e))
         }
 
         if (jsonString.isBlank()) {
@@ -170,6 +245,23 @@ class GeminiTimetableExtractor {
         }
 
         parseExtractionJson(jsonString, modelName)
+    }
+
+    private fun friendlyExtractionError(e: Exception): String {
+        val raw = e.message.orEmpty()
+        val lower = raw.lowercase()
+        return when {
+            "app check" in lower || "403" in lower || "attestation" in lower ->
+                "Firebase App Check rejected this sideloaded debug APK. Run AI Upload in the AI Studio preview and transfer via Batch Share code, or enter periods beside your preview below."
+            "401" in lower || "api key" in lower || "permission" in lower ->
+                "Firebase AI access was denied. Re-import a valid google-services.json or use the Manual Editor beside your file."
+            "unknownhost" in lower || "unable to resolve host" in lower || "network" in lower ->
+                "No internet connection. Connect to Wi-Fi/5G and tap Retry AI, or enter periods manually."
+            "quota" in lower || "429" in lower || "resource_exhausted" in lower ->
+                "AI service is temporarily busy. Wait a few seconds and tap Retry AI."
+            raw.isNotBlank() -> raw
+            else -> "Extraction failed. Keep the uploaded timetable open alongside the manual editor."
+        }
     }
 
     private suspend fun <T> runWithFallback(
@@ -211,15 +303,26 @@ class GeminiTimetableExtractor {
     }
 
     private fun parseExtractionJson(rawJson: String, modelUsed: String): ExtractionOutput {
-        val root = JSONObject(rawJson)
+        val cleaned = rawJson.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val jsonPayload = if (cleaned.startsWith("{")) cleaned else {
+            val startIdx = cleaned.indexOf('{')
+            val endIdx = cleaned.lastIndexOf('}')
+            if (startIdx >= 0 && endIdx > startIdx) cleaned.substring(startIdx, endIdx + 1) else cleaned
+        }
+        val root = runCatching { JSONObject(jsonPayload) }
+            .getOrElse { error("Could not parse AI output cleanly. Tap Retry AI or add periods manually.") }
         val summary = root.optString("summaryNote", "Extracted periods ready for review.")
         val arr = root.optJSONArray("periods") ?: error("No periods array returned in JSON.")
         val drafts = buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val day = obj.optInt("dayOfWeek", 1).coerceIn(1, 6)
-                val start = obj.optString("startTime", "09:00").ifBlank { "09:00" }
-                val end = obj.optString("endTime", "09:55").ifBlank { "09:55" }
+                val start = normalizeTime(obj.optString("startTime", "09:00"), "09:00")
+                val end = normalizeTime(obj.optString("endTime", "09:55"), "09:55")
                 val type = obj.optString("periodType", "Lecture")
                     .takeIf { it in listOf("Lecture", "Lab", "Tutorial", "Seminar") } ?: "Lecture"
                 val merged = obj.optBoolean("isMergedLab", type.equals("Lab", ignoreCase = true))
@@ -246,7 +349,32 @@ class GeminiTimetableExtractor {
         if (drafts.isEmpty()) {
             error("No class periods were detected. Try a higher-contrast image or add them manually.")
         }
-        return ExtractionOutput(drafts = drafts, summaryNote = summary, modelUsed = modelUsed)
+        return ExtractionOutput(
+            drafts = drafts.sortedWith(compareBy({ it.dayOfWeek }, { it.startTime })),
+            summaryNote = summary,
+            modelUsed = modelUsed,
+        )
+    }
+
+    private fun normalizeTime(raw: String, fallback: String): String {
+        val t = raw.trim().uppercase()
+        if (t.isBlank()) return fallback
+        val amPmMatch = Regex("^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$").matchEntire(t)
+        if (amPmMatch != null) {
+            var h = amPmMatch.groupValues[1].toIntOrNull() ?: return fallback
+            val m = amPmMatch.groupValues[2].toIntOrNull() ?: return fallback
+            val suffix = amPmMatch.groupValues[3]
+            if (suffix == "PM" && h < 12) h += 12
+            if (suffix == "AM" && h == 12) h = 0
+            return "%02d:%02d".format(h.coerceIn(0, 23), m.coerceIn(0, 59))
+        }
+        val plainMatch = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(t)
+        if (plainMatch != null) {
+            val h = plainMatch.groupValues[1].toIntOrNull() ?: return fallback
+            val m = plainMatch.groupValues[2].toIntOrNull() ?: return fallback
+            return "%02d:%02d".format(h.coerceIn(0, 23), m.coerceIn(0, 59))
+        }
+        return fallback
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxDimension: Int = 1800): Bitmap? {

@@ -86,7 +86,10 @@ fun TimetableAiUploadTab(
     onAnalyze: () -> Unit,
     onUpdateDraft: (ExtractedPeriodDraft) -> Unit,
     onRemoveDraft: (String) -> Unit,
+    onDuplicateDraft: (String) -> Unit,
     onAddBlankDraft: () -> Unit,
+    onImportGoogleServicesJson: (Uri) -> Unit,
+    onOpenBatchShare: () -> Unit,
     onApplyDrafts: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -101,8 +104,17 @@ fun TimetableAiUploadTab(
         }
     }
 
+    val firebaseJsonPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onImportGoogleServicesJson(uri)
+        }
+    }
+
     val file = uiState.uploadedFile
     val state = uiState.extractionState
+    val aiReady = uiState.isFirebaseAiReady
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sideBySide = maxWidth >= 820.dp && file != null
@@ -181,11 +193,15 @@ fun TimetableAiUploadTab(
                         UploadedPreviewCard(
                             file = file,
                             state = state,
+                            aiReady = aiReady,
                             onReplaceFile = {
                                 documentPicker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/jpg"))
                             },
                             onClearFile = onClearFile,
                             onAnalyze = onAnalyze,
+                            onConnectFirebase = {
+                                firebaseJsonPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                             modifier = Modifier.weight(0.95f),
                         )
                         Column(
@@ -194,9 +210,15 @@ fun TimetableAiUploadTab(
                         ) {
                             ExtractionPanel(
                                 state = state,
+                                aiReady = aiReady,
                                 onAnalyze = onAnalyze,
+                                onConnectFirebase = {
+                                    firebaseJsonPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                onOpenBatchShare = onOpenBatchShare,
                                 onUpdateDraft = onUpdateDraft,
                                 onRemoveDraft = onRemoveDraft,
+                                onDuplicateDraft = onDuplicateDraft,
                                 onAddBlankDraft = onAddBlankDraft,
                                 onApplyDrafts = onApplyDrafts,
                                 semantic = semantic,
@@ -209,20 +231,30 @@ fun TimetableAiUploadTab(
                     UploadedPreviewCard(
                         file = file,
                         state = state,
+                        aiReady = aiReady,
                         onReplaceFile = {
                             documentPicker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/jpg"))
                         },
                         onClearFile = onClearFile,
                         onAnalyze = onAnalyze,
+                        onConnectFirebase = {
+                            firebaseJsonPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 item {
                     ExtractionPanel(
                         state = state,
+                        aiReady = aiReady,
                         onAnalyze = onAnalyze,
+                        onConnectFirebase = {
+                            firebaseJsonPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onOpenBatchShare = onOpenBatchShare,
                         onUpdateDraft = onUpdateDraft,
                         onRemoveDraft = onRemoveDraft,
+                        onDuplicateDraft = onDuplicateDraft,
                         onAddBlankDraft = onAddBlankDraft,
                         onApplyDrafts = onApplyDrafts,
                         semantic = semantic,
@@ -237,9 +269,11 @@ fun TimetableAiUploadTab(
 private fun UploadedPreviewCard(
     file: UploadedTimetableFile,
     state: TimetableExtractionState,
+    aiReady: Boolean,
     onReplaceFile: () -> Unit,
     onClearFile: () -> Unit,
     onAnalyze: () -> Unit,
+    onConnectFirebase: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SurfaceCard(modifier = modifier) {
@@ -308,7 +342,7 @@ private fun UploadedPreviewCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
-                onClick = onAnalyze,
+                onClick = if (aiReady) onAnalyze else onConnectFirebase,
                 enabled = state !is TimetableExtractionState.Analyzing,
                 modifier = Modifier
                     .weight(1f)
@@ -322,10 +356,20 @@ private fun UploadedPreviewCard(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                 } else {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (aiReady) Icons.Rounded.AutoAwesome else Icons.Outlined.UploadFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (state is TimetableExtractionState.Analyzing) "Extracting..." else "Extract with AI")
+                Text(
+                    when {
+                        state is TimetableExtractionState.Analyzing -> "Extracting..."
+                        aiReady -> "Extract with AI"
+                        else -> "Connect AI Config"
+                    }
+                )
             }
             OutlinedButton(
                 onClick = onReplaceFile,
@@ -341,31 +385,79 @@ private fun UploadedPreviewCard(
 @Composable
 private fun ExtractionPanel(
     state: TimetableExtractionState,
+    aiReady: Boolean,
     onAnalyze: () -> Unit,
+    onConnectFirebase: () -> Unit,
+    onOpenBatchShare: () -> Unit,
     onUpdateDraft: (ExtractedPeriodDraft) -> Unit,
     onRemoveDraft: (String) -> Unit,
+    onDuplicateDraft: (String) -> Unit,
     onAddBlankDraft: () -> Unit,
     onApplyDrafts: () -> Unit,
     semantic: com.example.ui.theme.SemanticColors,
 ) {
     when (state) {
         is TimetableExtractionState.Idle -> {
-            SurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Ready to Extract", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Tap \"Extract with AI\" to detect weekdays, start/end times, merged 2–3 hour lab blocks, faculty names, and rooms as editable rows.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onAddBlankDraft,
-                    modifier = Modifier.height(48.dp).testTag("manual_draft_fallback_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Or Add Draft Manually")
+            if (!aiReady) {
+                SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatusPill(
+                            text = "Setup Needed",
+                            containerColor = semantic.warningContainer,
+                            contentColor = semantic.onWarningContainer,
+                        )
+                        Text("AI Config Not Bundled", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "This APK was built without google-services.json. Import it once to unlock AI extraction, use Batch Share from the AI Studio preview, or enter periods right beside your file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onAddBlankDraft,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("manual_draft_fallback_button"),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Manual Editor")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenBatchShare,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("jump_batch_share_button"),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Batch Code")
+                        }
+                    }
+                }
+            } else {
+                SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Ready to Extract", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Tap \"Extract with AI\" to detect weekdays, start/end times, merged 2–3 hour lab blocks, faculty names, and rooms as editable rows.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onAddBlankDraft,
+                        modifier = Modifier.height(48.dp).testTag("manual_draft_fallback_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Or Add Draft Manually")
+                    }
                 }
             }
         }
@@ -404,8 +496,11 @@ private fun ExtractionPanel(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onAnalyze, modifier = Modifier.height(48.dp)) {
-                        Text("Retry AI")
+                    Button(
+                        onClick = if (aiReady) onAnalyze else onConnectFirebase,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(if (aiReady) "Retry AI" else "Connect AI")
                     }
                     OutlinedButton(
                         onClick = onAddBlankDraft,
@@ -468,6 +563,7 @@ private fun ExtractionPanel(
                     DraftPeriodCard(
                         draft = draft,
                         onUpdate = onUpdateDraft,
+                        onDuplicate = { onDuplicateDraft(draft.id) },
                         onRemove = { onRemoveDraft(draft.id) },
                         semantic = semantic,
                     )
@@ -481,6 +577,7 @@ private fun ExtractionPanel(
 private fun DraftPeriodCard(
     draft: ExtractedPeriodDraft,
     onUpdate: (ExtractedPeriodDraft) -> Unit,
+    onDuplicate: () -> Unit,
     onRemove: () -> Unit,
     semantic: com.example.ui.theme.SemanticColors,
 ) {
@@ -502,8 +599,13 @@ private fun DraftPeriodCard(
                     contentColor = if (draft.periodType.equals("Lab", true)) semantic.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Outlined.Delete, contentDescription = "Delete extracted row", tint = semantic.danger, modifier = Modifier.size(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDuplicate, modifier = Modifier.testTag("duplicate_draft_button")) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate to next day", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete extracted row", tint = semantic.danger, modifier = Modifier.size(18.dp))
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))

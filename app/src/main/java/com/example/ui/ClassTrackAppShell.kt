@@ -636,6 +636,8 @@ private fun ScreenHost(
                 onUpdateDraft = viewModel::updateDraftPeriod,
                 onRemoveDraft = viewModel::removeDraftPeriod,
                 onAddBlankDraft = viewModel::addBlankDraftPeriod,
+                onDuplicateDraft = viewModel::duplicateDraftPeriod,
+                onImportGoogleServicesJson = viewModel::importGoogleServicesJson,
                 onRequestApplyDrafts = viewModel::requestApplyExtractedDrafts,
                 onGenerateShareCode = viewModel::generateBatchShareCode,
                 onImportShareCode = viewModel::importTimetableByCode,

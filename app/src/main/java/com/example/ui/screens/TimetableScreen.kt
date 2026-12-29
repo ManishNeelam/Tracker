@@ -82,6 +82,8 @@ fun TimetableScreen(
     onUpdateDraft: (ExtractedPeriodDraft) -> Unit,
     onRemoveDraft: (String) -> Unit,
     onAddBlankDraft: () -> Unit,
+    onDuplicateDraft: (String) -> Unit,
+    onImportGoogleServicesJson: (android.net.Uri) -> Unit,
     onRequestApplyDrafts: () -> Unit,
     onGenerateShareCode: (String) -> Unit,
     onImportShareCode: (String) -> Unit,
@@ -138,7 +140,10 @@ fun TimetableScreen(
                 onAnalyze = onAnalyzeUploaded,
                 onUpdateDraft = onUpdateDraft,
                 onRemoveDraft = onRemoveDraft,
+                onDuplicateDraft = onDuplicateDraft,
                 onAddBlankDraft = onAddBlankDraft,
+                onImportGoogleServicesJson = onImportGoogleServicesJson,
+                onOpenBatchShare = { activeTab = 2 },
                 onApplyDrafts = onRequestApplyDrafts,
             )
             2 -> TimetableBatchShareTab(

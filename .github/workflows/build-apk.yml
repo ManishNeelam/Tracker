@@ -46,10 +46,23 @@ jobs:
         run: |
           if [ ! -f app/google-services.json ]; then
             if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-              echo "Restored app/google-services.json from GitHub Secret."
+              RAW_GS=$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r')
+              case "$RAW_GS" in
+                \{*)
+                  printf '%s' "$RAW_GS" > app/google-services.json
+                  ;;
+                *)
+                  printf '%s' "$RAW_GS" | base64 -d > app/google-services.json 2>/dev/null || printf '%s' "$RAW_GS" > app/google-services.json
+                  ;;
+              esac
+              if python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
+                echo "Restored and validated app/google-services.json from GitHub Secret."
+              else
+                rm -f app/google-services.json
+                echo "::warning::GOOGLE_SERVICES_JSON secret is not valid JSON; skipped. You can also import google-services.json inside the app."
+              fi
             else
-              echo "::warning::app/google-services.json is missing! Gemini AI timetable upload requires it."
+              echo "::warning::app/google-services.json not bundled. Add GOOGLE_SERVICES_JSON secret to enable built-in Gemini AI, or import it inside the app."
             fi
           else
             echo "app/google-services.json found."
@@ -80,7 +93,7 @@ jobs:
             printf "SUPABASE_ANON_KEY=%s\n" "$CLEAN_KEY" >> .env
             echo "SUPABASE_ANON_KEY configured (length: ${#CLEAN_KEY})."
           else
-            echo "::warning::SUPABASE_ANON_KEY is NOT set in GitHub Secrets! Check Settings -> Secrets and variables -> Actions -> Repository secrets."
+            echo "Note: SUPABASE_ANON_KEY not set in GitHub Secrets (users can still connect via the in-app Configure button)."
           fi
 
       - name: Build Debug APK
@@ -93,12 +106,10 @@ jobs:
           BC="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
           if [ -f "$BC" ]; then
             grep -q 'SUPABASE_URL = "https://' "$BC" && echo "BuildConfig SUPABASE_URL: OK" || echo "::warning::BuildConfig SUPABASE_URL: MISSING OR PLACEHOLDER"
-            if grep -q 'YOUR_SUPABASE' "$BC"; then
-              echo "::warning::BuildConfig SUPABASE_ANON_KEY: STILL PLACEHOLDER"
-            elif grep -qE 'SUPABASE_ANON_KEY = "[^"]{11,}"' "$BC"; then
+            if grep -qE 'SUPABASE_ANON_KEY = "[^"]{11,}"' "$BC" && ! grep -q 'YOUR_SUPABASE' "$BC"; then
               echo "BuildConfig SUPABASE_ANON_KEY: OK"
             else
-              echo "::warning::BuildConfig SUPABASE_ANON_KEY: EMPTY OR TOO SHORT"
+              echo "BuildConfig SUPABASE_ANON_KEY: using placeholder (on-device Configure button stays available)."
             fi
           fi
 

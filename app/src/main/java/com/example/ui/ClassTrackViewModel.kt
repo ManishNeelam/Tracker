@@ -101,6 +101,8 @@ data class ClassTrackUiState(
     val activeShareCode: String? = null,
     val isSharingBusy: Boolean = false,
     val shareError: String? = null,
+    val isFirebaseAiReady: Boolean = false,
+    val firebaseProjectId: String = "",
 ) {
     val isAuthenticated: Boolean
         get() = isDemoMode || supabaseSession != null
@@ -170,6 +172,8 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
             isSupabaseConfigured = supabaseAuth.isConfigured,
             supabaseStatusLabel = supabaseAuth.configStatusLabel,
             effectiveSupabaseUrl = com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/'),
+            isFirebaseAiReady = GeminiTimetableExtractor.isFirebaseReady(application.applicationContext),
+            firebaseProjectId = GeminiTimetableExtractor.currentFirebaseProjectId(application.applicationContext),
         )
     )
     val uiState: StateFlow<ClassTrackUiState> = _uiState.asStateFlow()
@@ -220,6 +224,13 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
                 supabaseAuth = SupabaseAuthClient(baseUrl = resolvedUrl, anonKey = resolvedKey)
                 supabaseTimetable = SupabaseTimetableRepository(baseUrl = resolvedUrl, anonKey = resolvedKey)
 
+                val ctx = getApplication<Application>().applicationContext
+                if (!GeminiTimetableExtractor.isFirebaseReady(ctx) && prefs.customGoogleServicesJson.isNotBlank()) {
+                    GeminiTimetableExtractor.initializeFromGoogleServicesJson(ctx, prefs.customGoogleServicesJson)
+                }
+                val firebaseReady = GeminiTimetableExtractor.isFirebaseReady(ctx)
+                val firebaseProj = GeminiTimetableExtractor.currentFirebaseProjectId(ctx)
+
                 val validSubjectCodes = savedSubjects.map { it.code.trim().uppercase() }.toSet()
                 _uiState.update { state ->
                     state.copy(
@@ -246,6 +257,8 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
                         notificationPrefs = prefs.notificationPrefs,
                         sharedBundles = mergedBundles,
                         activeShareCode = prefs.activeShareCode,
+                        isFirebaseAiReady = firebaseReady,
+                        firebaseProjectId = firebaseProj,
                     )
                 }
             }
@@ -836,6 +849,39 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(uploadedFile = null, extractionState = TimetableExtractionState.Idle) }
     }
 
+    fun importGoogleServicesJson(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>().applicationContext
+            val raw = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            }.getOrDefault("")
+            if (raw.isBlank()) {
+                _uiState.update {
+                    it.copy(statusToastMessage = "Could not read google-services.json. Try selecting it again.")
+                }
+                return@launch
+            }
+            val result = GeminiTimetableExtractor.initializeFromGoogleServicesJson(ctx, raw)
+            result.onSuccess { projectId ->
+                prefsRepo.saveCustomGoogleServicesJson(raw)
+                _uiState.update {
+                    it.copy(
+                        isFirebaseAiReady = true,
+                        firebaseProjectId = projectId,
+                        extractionState = TimetableExtractionState.Idle,
+                        statusToastMessage = "Firebase AI connected ($projectId)! Ready to extract.",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        statusToastMessage = err.localizedMessage ?: "Invalid google-services.json file.",
+                    )
+                }
+            }
+        }
+    }
+
     fun analyzeUploadedTimetable() {
         val file = _uiState.value.uploadedFile ?: return
         viewModelScope.launch {
@@ -908,21 +954,41 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addBlankDraftPeriod() {
-        val blank = ExtractedPeriodDraft(
-            id = "draft_${UUID.randomUUID().toString().take(8)}",
-            dayOfWeek = _uiState.value.selectedDayOfWeek,
-            startTime = "09:00",
-            endTime = "09:55",
-            subjectCode = "NEW101",
-            subjectName = "New Subject",
-            facultyName = "",
-            room = "",
-            periodType = "Lecture",
-            isMergedLab = false,
-        )
+    fun duplicateDraftPeriod(draftId: String) {
         _uiState.update { state ->
             val current = state.extractionState
+            if (current is TimetableExtractionState.PreviewReady) {
+                val source = current.drafts.find { it.id == draftId } ?: return@update state
+                val copy = source.copy(
+                    id = "draft_${UUID.randomUUID().toString().take(8)}",
+                    dayOfWeek = if (source.dayOfWeek < 6) source.dayOfWeek + 1 else 1,
+                )
+                val idx = current.drafts.indexOfFirst { it.id == draftId }
+                val updatedList = current.drafts.toMutableList().apply { add(idx + 1, copy) }
+                state.copy(
+                    extractionState = current.copy(drafts = updatedList),
+                    statusToastMessage = "Duplicated ${source.subjectCode} to next day",
+                )
+            } else state
+        }
+    }
+
+    fun addBlankDraftPeriod() {
+        _uiState.update { state ->
+            val current = state.extractionState
+            val last = (current as? TimetableExtractionState.PreviewReady)?.drafts?.lastOrNull()
+            val blank = ExtractedPeriodDraft(
+                id = "draft_${UUID.randomUUID().toString().take(8)}",
+                dayOfWeek = last?.dayOfWeek ?: state.selectedDayOfWeek,
+                startTime = last?.endTime ?: "09:00",
+                endTime = nextSlotEndTime(last?.endTime ?: "09:00"),
+                subjectCode = "",
+                subjectName = "",
+                facultyName = "",
+                room = last?.room.orEmpty(),
+                periodType = "Lecture",
+                isMergedLab = false,
+            )
             if (current is TimetableExtractionState.PreviewReady) {
                 state.copy(extractionState = current.copy(drafts = current.drafts + blank))
             } else {
@@ -937,31 +1003,56 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun nextSlotEndTime(start: String): String {
+        val parts = start.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: return "09:55"
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: return "09:55"
+        val total = (h * 60 + m + 55).coerceAtMost(23 * 60 + 55)
+        return "%02d:%02d".format(total / 60, total % 60)
+    }
+
     fun requestApplyExtractedDrafts() {
         val state = _uiState.value.extractionState
         if (state !is TimetableExtractionState.PreviewReady || state.drafts.isEmpty()) return
 
+        val validDrafts = state.drafts.filter { it.subjectCode.isNotBlank() || it.subjectName.isNotBlank() }
+        if (validDrafts.isEmpty()) {
+            _uiState.update { it.copy(statusToastMessage = "Enter at least one subject code before saving.") }
+            return
+        }
+
         val groupedSubjects = mutableMapOf<String, SubjectItem>()
-        state.drafts.forEach { draft ->
-            val key = draft.subjectCode.trim().uppercase()
-            if (key !in groupedSubjects) {
+        validDrafts.forEach { draft ->
+            val key = draft.subjectCode.trim().uppercase().ifBlank {
+                draft.subjectName.trim().split(Regex("\\s+")).take(2).joinToString("") { it.take(3).uppercase() }
+            }
+            val existing = groupedSubjects[key]
+            if (existing == null) {
                 val color = SubjectPalette[groupedSubjects.size % SubjectPalette.size]
                 groupedSubjects[key] = SubjectItem(
                     id = "ai_${key.lowercase().replace(Regex("[^a-z0-9]"), "")}_${UUID.randomUUID().toString().take(4)}",
                     code = key,
-                    name = draft.subjectName.ifBlank { key },
-                    instructor = draft.facultyName,
-                    room = draft.room,
+                    name = draft.subjectName.trim().ifBlank { key },
+                    instructor = draft.facultyName.trim(),
+                    room = draft.room.trim(),
                     credits = if (draft.periodType.equals("Lab", true)) 2.0 else 3.0,
                     color = color,
                     attended = 0,
                     total = 0,
                 )
+            } else {
+                groupedSubjects[key] = existing.copy(
+                    name = existing.name.takeIf { it != key && it.isNotBlank() } ?: draft.subjectName.trim().ifBlank { key },
+                    instructor = existing.instructor.ifBlank { draft.facultyName.trim() },
+                    room = existing.room.ifBlank { draft.room.trim() },
+                )
             }
         }
 
-        val newPeriods = state.drafts.mapNotNull { draft ->
-            val key = draft.subjectCode.trim().uppercase()
+        val newPeriods = validDrafts.mapNotNull { draft ->
+            val key = draft.subjectCode.trim().uppercase().ifBlank {
+                draft.subjectName.trim().split(Regex("\\s+")).take(2).joinToString("") { it.take(3).uppercase() }
+            }
             val sub = groupedSubjects[key] ?: return@mapNotNull null
             ClassPeriodItem(
                 id = "aip_${UUID.randomUUID().toString().take(8)}",

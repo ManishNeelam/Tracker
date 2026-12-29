@@ -30,6 +30,7 @@ data class PersistedAppPreferences(
     val notificationPrefs: NotificationPrefState = NotificationPrefState(),
     val customSupabaseUrl: String = "",
     val customSupabaseAnonKey: String = "",
+    val customGoogleServicesJson: String = "",
 )
 
 class LocalPreferencesRepository(private val context: Context) {
@@ -60,6 +61,7 @@ class LocalPreferencesRepository(private val context: Context) {
         val NOTIF_LEAD_MIN = intPreferencesKey("notif_lead_min")
         val CUSTOM_SUPABASE_URL = stringPreferencesKey("custom_supabase_url")
         val CUSTOM_SUPABASE_ANON_KEY = stringPreferencesKey("custom_supabase_anon_key")
+        val CUSTOM_GOOGLE_SERVICES_JSON = stringPreferencesKey("custom_google_services_json")
     }
 
     val preferencesFlow: Flow<PersistedAppPreferences> = context.classTrackDataStore.data.map { prefs ->
@@ -99,6 +101,7 @@ class LocalPreferencesRepository(private val context: Context) {
             ),
             customSupabaseUrl = prefs[Keys.CUSTOM_SUPABASE_URL].orEmpty(),
             customSupabaseAnonKey = prefs[Keys.CUSTOM_SUPABASE_ANON_KEY].orEmpty(),
+            customGoogleServicesJson = prefs[Keys.CUSTOM_GOOGLE_SERVICES_JSON].orEmpty(),
         )
     }
 
@@ -274,6 +277,18 @@ class LocalPreferencesRepository(private val context: Context) {
         context.classTrackDataStore.edit { prefs ->
             prefs.remove(Keys.CUSTOM_SUPABASE_URL)
             prefs.remove(Keys.CUSTOM_SUPABASE_ANON_KEY)
+        }
+    }
+
+    suspend fun saveCustomGoogleServicesJson(rawJson: String) {
+        context.classTrackDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_GOOGLE_SERVICES_JSON] = rawJson.trim()
+        }
+    }
+
+    suspend fun clearCustomGoogleServicesJson() {
+        context.classTrackDataStore.edit { prefs ->
+            prefs.remove(Keys.CUSTOM_GOOGLE_SERVICES_JSON)
         }
     }
 
