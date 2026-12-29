@@ -26,11 +26,22 @@ class SupabaseAuthClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    val isUrlConfigured: Boolean
+        get() = baseUrl.startsWith("https://") && !baseUrl.contains("YOUR_SUPABASE")
+
+    val isKeyConfigured: Boolean
+        get() = anonKey.length > 10 && !anonKey.contains("YOUR_SUPABASE")
+
     val isConfigured: Boolean
-        get() = baseUrl.startsWith("https://") &&
-            !baseUrl.contains("YOUR_SUPABASE") &&
-            anonKey.length > 10 &&
-            !anonKey.contains("YOUR_SUPABASE")
+        get() = isUrlConfigured && isKeyConfigured
+
+    val configStatusLabel: String
+        get() = when {
+            isConfigured -> "Supabase Auth Connected"
+            !isUrlConfigured && !isKeyConfigured -> "Supabase URL & Key Missing"
+            !isUrlConfigured -> "Supabase URL Missing"
+            else -> "Supabase ANON_KEY Missing"
+        }
 
     suspend fun signIn(email: String, password: String): SupabaseAuthResult<SupabaseSession> =
         withContext(Dispatchers.IO) {

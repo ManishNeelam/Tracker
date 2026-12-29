@@ -431,11 +431,7 @@ private fun AuthFormContainer(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = if (uiState.isSupabaseConfigured) {
-                            "Supabase Auth Connected"
-                        } else {
-                            "Supabase Keys Not Configured"
-                        },
+                        text = uiState.supabaseStatusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (uiState.isSupabaseConfigured) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
                     )

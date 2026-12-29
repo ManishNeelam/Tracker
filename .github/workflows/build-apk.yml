@@ -40,34 +40,52 @@ jobs:
             fi
           fi
 
-      - name: Configure Supabase keys (optional)
+      - name: Configure Supabase keys
         env:
-          RAW_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          RAW_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          RAW_URL: ${{ secrets.SUPABASE_URL }}
+          RAW_NEXT_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          RAW_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          RAW_PUB_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          RAW_NEXT_PUB_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          CLEAN_URL=$(printf '%s' "$RAW_SUPABASE_URL" | tr -d '[:space:]')
-          CLEAN_KEY=$(printf '%s' "$RAW_SUPABASE_ANON_KEY" | tr -d '[:space:]')
+          CLEAN_URL=$(printf '%s' "${RAW_URL:-${RAW_NEXT_URL}}" | tr -d '[:space:]' | sed -E 's/^(NEXT_PUBLIC_)?SUPABASE_URL=//')
+          if [ -z "$CLEAN_URL" ] && [ -f .env.example ]; then
+            CLEAN_URL=$(grep -E '^SUPABASE_URL=' .env.example | head -n1 | cut -d= -f2- | tr -d '[:space:]')
+          fi
+          CLEAN_KEY=$(printf '%s' "${RAW_KEY:-${RAW_PUB_KEY:-${RAW_NEXT_PUB_KEY}}}" | tr -d '[:space:]' | sed -E 's/^(NEXT_PUBLIC_)?SUPABASE_(ANON|PUBLISHABLE)_KEY=//')
+
           : > .env
           if [ -n "$CLEAN_URL" ]; then
             printf "SUPABASE_URL=%s\n" "$CLEAN_URL" >> .env
-            echo "SUPABASE_URL secret provided (length: ${#CLEAN_URL})."
+            echo "SUPABASE_URL configured (length: ${#CLEAN_URL})."
           else
-            echo "SUPABASE_URL secret not set; falling back to .env.example."
+            echo "::warning::SUPABASE_URL is empty!"
           fi
           if [ -n "$CLEAN_KEY" ]; then
             printf "SUPABASE_ANON_KEY=%s\n" "$CLEAN_KEY" >> .env
-            echo "SUPABASE_ANON_KEY secret provided (length: ${#CLEAN_KEY})."
+            echo "SUPABASE_ANON_KEY configured (length: ${#CLEAN_KEY})."
           else
-            echo "SUPABASE_ANON_KEY secret not set; falling back to .env.example."
-          fi
-          if [ ! -s .env ]; then
-            rm -f .env
+            echo "::warning::SUPABASE_ANON_KEY is NOT set in GitHub Secrets! Check Settings -> Secrets and variables -> Actions -> Repository secrets."
           fi
 
       - name: Build Debug APK
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon --no-build-cache
+
+      - name: Verify BuildConfig (safe check)
+        run: |
+          BC="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
+          if [ -f "$BC" ]; then
+            grep -q 'SUPABASE_URL = "https://' "$BC" && echo "BuildConfig SUPABASE_URL: OK" || echo "::warning::BuildConfig SUPABASE_URL: MISSING OR PLACEHOLDER"
+            if grep -q 'YOUR_SUPABASE' "$BC"; then
+              echo "::warning::BuildConfig SUPABASE_ANON_KEY: STILL PLACEHOLDER"
+            elif grep -qE 'SUPABASE_ANON_KEY = "[^"]{11,}"' "$BC"; then
+              echo "BuildConfig SUPABASE_ANON_KEY: OK"
+            else
+              echo "::warning::BuildConfig SUPABASE_ANON_KEY: EMPTY OR TOO SHORT"
+            fi
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

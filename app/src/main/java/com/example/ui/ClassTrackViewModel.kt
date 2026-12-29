@@ -69,6 +69,7 @@ data class ClassTrackUiState(
     val isDarkMode: Boolean = false,
     val isSidebarCollapsed: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
+    val supabaseStatusLabel: String = "Supabase Keys Not Configured",
     val isDemoMode: Boolean = false,
     val supabaseSession: SupabaseSession? = null,
     val authMode: AuthScreenMode = AuthScreenMode.LOGIN,
@@ -163,7 +164,10 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
     private val geminiExtractor = GeminiTimetableExtractor()
 
     private val _uiState = MutableStateFlow(
-        ClassTrackUiState(isSupabaseConfigured = supabaseAuth.isConfigured)
+        ClassTrackUiState(
+            isSupabaseConfigured = supabaseAuth.isConfigured,
+            supabaseStatusLabel = supabaseAuth.configStatusLabel,
+        )
     )
     val uiState: StateFlow<ClassTrackUiState> = _uiState.asStateFlow()
 
