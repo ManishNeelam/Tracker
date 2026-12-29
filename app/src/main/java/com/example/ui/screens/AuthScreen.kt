@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +91,8 @@ fun AuthScreen(
     onResetPassword: (String) -> Unit,
     onEnterDemoMode: () -> Unit,
     onToggleTheme: () -> Unit,
+    onSaveSupabaseConfig: (String, String) -> Unit,
+    onClearSupabaseConfig: () -> Unit,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -123,6 +126,8 @@ fun AuthScreen(
                         onResetPassword = onResetPassword,
                         onEnterDemoMode = onEnterDemoMode,
                         onToggleTheme = onToggleTheme,
+                        onSaveSupabaseConfig = onSaveSupabaseConfig,
+                        onClearSupabaseConfig = onClearSupabaseConfig,
                         modifier = Modifier.widthIn(max = 460.dp),
                     )
                 }
@@ -146,6 +151,8 @@ fun AuthScreen(
                     onResetPassword = onResetPassword,
                     onEnterDemoMode = onEnterDemoMode,
                     onToggleTheme = onToggleTheme,
+                    onSaveSupabaseConfig = onSaveSupabaseConfig,
+                    onClearSupabaseConfig = onClearSupabaseConfig,
                     modifier = Modifier.widthIn(max = 480.dp),
                 )
                 Spacer(modifier = Modifier.height(24.dp))
@@ -321,6 +328,8 @@ private fun AuthFormContainer(
     onResetPassword: (String) -> Unit,
     onEnterDemoMode: () -> Unit,
     onToggleTheme: () -> Unit,
+    onSaveSupabaseConfig: (String, String) -> Unit,
+    onClearSupabaseConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalSemanticColors.current
@@ -328,6 +337,7 @@ private fun AuthFormContainer(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var showSupabaseDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -421,6 +431,7 @@ private fun AuthFormContainer(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -434,7 +445,14 @@ private fun AuthFormContainer(
                         text = uiState.supabaseStatusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (uiState.isSupabaseConfigured) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
+                    TextButton(
+                        onClick = { showSupabaseDialog = true },
+                        modifier = Modifier.testTag("configure_supabase_button"),
+                    ) {
+                        Text(if (uiState.isSupabaseConfigured) "Key" else "Configure")
+                    }
                 }
 
                 AnimatedContent(
@@ -628,5 +646,80 @@ private fun AuthFormContainer(
                 }
             }
         }
+    }
+
+    if (showSupabaseDialog) {
+        var urlInput by rememberSaveable {
+            mutableStateOf(
+                uiState.effectiveSupabaseUrl.takeIf { it.startsWith("https://") && !it.contains("YOUR_SUPABASE") }
+                    ?: "https://"
+            )
+        }
+        var keyInput by rememberSaveable { mutableStateOf("") }
+        var showKey by rememberSaveable { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showSupabaseDialog = false },
+            title = { Text("Connect Supabase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Paste your Supabase Project URL and Publishable/Anon key. Saved only on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Supabase Project URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("supabase_url_input"),
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("Anon / Publishable Key") },
+                        singleLine = true,
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showKey = !showKey }) {
+                                Icon(
+                                    imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (showKey) "Hide key" else "Show key",
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("supabase_key_input"),
+                    )
+                    if (uiState.hasCustomSupabaseConfig) {
+                        TextButton(
+                            onClick = {
+                                onClearSupabaseConfig()
+                                showSupabaseDialog = false
+                            },
+                        ) {
+                            Text("Reset to build defaults")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveSupabaseConfig(urlInput, keyInput)
+                        showSupabaseDialog = false
+                    },
+                    enabled = urlInput.isNotBlank() && keyInput.isNotBlank(),
+                    modifier = Modifier.testTag("save_supabase_config_button"),
+                ) {
+                    Text("Save & Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSupabaseDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }

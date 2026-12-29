@@ -42,11 +42,11 @@ jobs:
 
       - name: Configure Supabase keys
         env:
-          RAW_URL: ${{ secrets.SUPABASE_URL }}
-          RAW_NEXT_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          RAW_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          RAW_PUB_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-          RAW_NEXT_PUB_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          RAW_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          RAW_NEXT_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          RAW_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          RAW_PUB_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
+          RAW_NEXT_PUB_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           CLEAN_URL=$(printf '%s' "${RAW_URL:-${RAW_NEXT_URL}}" | tr -d '[:space:]' | sed -E 's/^(NEXT_PUBLIC_)?SUPABASE_URL=//')
           if [ -z "$CLEAN_URL" ] && [ -f .env.example ]; then

@@ -28,6 +28,8 @@ data class PersistedAppPreferences(
     val sharedBundlesJson: String = "[]",
     val activeShareCode: String? = null,
     val notificationPrefs: NotificationPrefState = NotificationPrefState(),
+    val customSupabaseUrl: String = "",
+    val customSupabaseAnonKey: String = "",
 )
 
 class LocalPreferencesRepository(private val context: Context) {
@@ -56,6 +58,8 @@ class LocalPreferencesRepository(private val context: Context) {
         val NOTIF_LAB = booleanPreferencesKey("notif_lab")
         val NOTIF_DIGEST = booleanPreferencesKey("notif_digest")
         val NOTIF_LEAD_MIN = intPreferencesKey("notif_lead_min")
+        val CUSTOM_SUPABASE_URL = stringPreferencesKey("custom_supabase_url")
+        val CUSTOM_SUPABASE_ANON_KEY = stringPreferencesKey("custom_supabase_anon_key")
     }
 
     val preferencesFlow: Flow<PersistedAppPreferences> = context.classTrackDataStore.data.map { prefs ->
@@ -93,6 +97,8 @@ class LocalPreferencesRepository(private val context: Context) {
                 dailyDigest = prefs[Keys.NOTIF_DIGEST] ?: false,
                 reminderLeadMinutes = prefs[Keys.NOTIF_LEAD_MIN] ?: 15,
             ),
+            customSupabaseUrl = prefs[Keys.CUSTOM_SUPABASE_URL].orEmpty(),
+            customSupabaseAnonKey = prefs[Keys.CUSTOM_SUPABASE_ANON_KEY].orEmpty(),
         )
     }
 
@@ -254,6 +260,20 @@ class LocalPreferencesRepository(private val context: Context) {
             prefs[Keys.NOTIF_LAB] = state.labAlerts
             prefs[Keys.NOTIF_DIGEST] = state.dailyDigest
             prefs[Keys.NOTIF_LEAD_MIN] = state.reminderLeadMinutes
+        }
+    }
+
+    suspend fun saveCustomSupabaseConfig(url: String, anonKey: String) {
+        context.classTrackDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_SUPABASE_URL] = url.trim().trimEnd('/')
+            prefs[Keys.CUSTOM_SUPABASE_ANON_KEY] = anonKey.trim()
+        }
+    }
+
+    suspend fun clearCustomSupabaseConfig() {
+        context.classTrackDataStore.edit { prefs ->
+            prefs.remove(Keys.CUSTOM_SUPABASE_URL)
+            prefs.remove(Keys.CUSTOM_SUPABASE_ANON_KEY)
         }
     }
 

@@ -122,6 +122,8 @@ fun ClassTrackRoot(
             onResetPassword = viewModel::resetPassword,
             onEnterDemoMode = viewModel::enterDemoMode,
             onToggleTheme = viewModel::toggleDarkMode,
+            onSaveSupabaseConfig = viewModel::saveCustomSupabaseConfig,
+            onClearSupabaseConfig = viewModel::clearCustomSupabaseConfig,
         )
     } else {
         AuthenticatedAppShell(uiState = uiState, viewModel = viewModel)

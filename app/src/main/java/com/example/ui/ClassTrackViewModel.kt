@@ -70,6 +70,8 @@ data class ClassTrackUiState(
     val isSidebarCollapsed: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
     val supabaseStatusLabel: String = "Supabase Keys Not Configured",
+    val effectiveSupabaseUrl: String = "",
+    val hasCustomSupabaseConfig: Boolean = false,
     val isDemoMode: Boolean = false,
     val supabaseSession: SupabaseSession? = null,
     val authMode: AuthScreenMode = AuthScreenMode.LOGIN,
@@ -159,14 +161,15 @@ data class ClassTrackUiState(
 
 class ClassTrackViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = LocalPreferencesRepository(application.applicationContext)
-    private val supabaseAuth = SupabaseAuthClient()
-    private val supabaseTimetable = SupabaseTimetableRepository()
+    private var supabaseAuth = SupabaseAuthClient()
+    private var supabaseTimetable = SupabaseTimetableRepository()
     private val geminiExtractor = GeminiTimetableExtractor()
 
     private val _uiState = MutableStateFlow(
         ClassTrackUiState(
             isSupabaseConfigured = supabaseAuth.isConfigured,
             supabaseStatusLabel = supabaseAuth.configStatusLabel,
+            effectiveSupabaseUrl = com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/'),
         )
     )
     val uiState: StateFlow<ClassTrackUiState> = _uiState.asStateFlow()
@@ -210,11 +213,22 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
                     DemoSeedData.demoProfile.copy(targetAttendancePct = prefs.targetAttendancePct)
                 }
 
+                val resolvedUrl = prefs.customSupabaseUrl.trim().trimEnd('/')
+                    .ifBlank { com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/') }
+                val resolvedKey = prefs.customSupabaseAnonKey.trim()
+                    .ifBlank { com.example.BuildConfig.SUPABASE_ANON_KEY.trim() }
+                supabaseAuth = SupabaseAuthClient(baseUrl = resolvedUrl, anonKey = resolvedKey)
+                supabaseTimetable = SupabaseTimetableRepository(baseUrl = resolvedUrl, anonKey = resolvedKey)
+
                 _uiState.update { state ->
                     state.copy(
                         isHydrated = true,
                         isDarkMode = prefs.isDarkMode,
                         isSidebarCollapsed = prefs.isSidebarCollapsed,
+                        isSupabaseConfigured = supabaseAuth.isConfigured,
+                        supabaseStatusLabel = supabaseAuth.configStatusLabel,
+                        effectiveSupabaseUrl = resolvedUrl,
+                        hasCustomSupabaseConfig = prefs.customSupabaseUrl.isNotBlank() || prefs.customSupabaseAnonKey.isNotBlank(),
                         isDemoMode = prefs.isDemoMode,
                         supabaseSession = prefs.supabaseSession,
                         profile = activeProfile,
@@ -295,6 +309,40 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
 
     fun switchAuthMode(mode: AuthScreenMode) {
         _uiState.update { it.copy(authMode = mode, authError = null, authSuccessMessage = null) }
+    }
+
+    fun saveCustomSupabaseConfig(rawUrl: String, rawKey: String) {
+        val cleanUrl = rawUrl.trim()
+            .replace(Regex("^(NEXT_PUBLIC_)?SUPABASE_URL="), "")
+            .trim()
+            .trimEnd('/')
+        val cleanKey = rawKey.trim()
+            .replace(Regex("^(NEXT_PUBLIC_)?SUPABASE_(ANON|PUBLISHABLE)_KEY="), "")
+            .trim()
+        if (!cleanUrl.startsWith("https://")) {
+            _uiState.update { it.copy(authError = "Supabase URL must start with https://") }
+            return
+        }
+        if (cleanKey.length <= 10 || cleanKey.contains("YOUR_SUPABASE")) {
+            _uiState.update { it.copy(authError = "Please paste your full Supabase publishable / anon key.") }
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.saveCustomSupabaseConfig(cleanUrl, cleanKey)
+            _uiState.update {
+                it.copy(
+                    authError = null,
+                    authSuccessMessage = "Supabase connected on this device! You can sign in or create an account now.",
+                )
+            }
+        }
+    }
+
+    fun clearCustomSupabaseConfig() {
+        viewModelScope.launch {
+            prefsRepo.clearCustomSupabaseConfig()
+            _uiState.update { it.copy(authError = null, authSuccessMessage = "Cleared on-device Supabase override.") }
+        }
     }
 
     fun enterDemoMode() {

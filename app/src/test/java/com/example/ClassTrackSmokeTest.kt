@@ -48,6 +48,17 @@ class ClassTrackSmokeTest {
             composeTestRule.onNodeWithTag("auth_submit_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
 
+            // Verify in-app Configure Supabase dialog renders & saves cleanly
+            composeTestRule.onNodeWithTag("configure_supabase_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("supabase_key_input").performTextInput("sb_publishable_dummy_test_key_12345")
+            composeTestRule.onNodeWithTag("save_supabase_config_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.waitUntil(timeoutMillis = 5_000) {
+                composeTestRule.onAllNodesWithTag("configure_supabase_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Supabase Auth Connected").assertExists()
+
             // Enter Demo Mode
             composeTestRule.onNodeWithTag("launch_demo_mode_button")
                 .performScrollTo()
