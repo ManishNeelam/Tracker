@@ -690,7 +690,7 @@ fun TimetableBatchShareTab(
 ) {
     val context = LocalContext.current
     val semantic = LocalSemanticColors.current
-    var sectionPrefix by remember { mutableStateOf("CSE-S6") }
+    var sectionPrefix by remember { mutableStateOf("EEVLSIDT-25") }
     var importInput by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -772,6 +772,10 @@ fun TimetableBatchShareTab(
                         }
                     }
                 }
+                if (uiState.shareError != null && uiState.activeShareCode != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(uiState.shareError, color = semantic.warning, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
@@ -800,7 +804,7 @@ fun TimetableBatchShareTab(
                     OutlinedTextField(
                         value = importInput,
                         onValueChange = { importInput = it.uppercase(); onClearError() },
-                        label = { Text("Share Code (e.g. ECE-S4-A9X2)") },
+                        label = { Text("Share Code (e.g. EEVLSIDT-25)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("import_share_code_input"),
                     )

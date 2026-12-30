@@ -298,9 +298,9 @@ private fun LabExperimentEditorDialog(
     onSave: (String?, String, String, Int, String, String) -> Unit,
     onDelete: ((String) -> Unit)?,
 ) {
-    var code by remember { mutableStateOf(existing?.subjectCode ?: "CS351L") }
-    var name by remember { mutableStateOf(existing?.subjectName ?: "Systems & DB Lab") }
-    var numText by remember { mutableStateOf(existing?.number?.toString() ?: "7") }
+    var code by remember { mutableStateOf(existing?.subjectCode ?: "CS-L") }
+    var name by remember { mutableStateOf(existing?.subjectName ?: "Communication Systems Lab") }
+    var numText by remember { mutableStateOf(existing?.number?.toString() ?: "2") }
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var dateIso by remember { mutableStateOf(existing?.dateIso ?: todayDateKey()) }
 

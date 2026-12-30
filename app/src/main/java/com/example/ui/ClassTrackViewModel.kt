@@ -680,7 +680,7 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         val idx = if (existingId != null) next.indexOfFirst { it.id == existingId } else -1
         val item = AssignmentItem(
             id = existingId ?: "asgn_${UUID.randomUUID().toString().take(8)}",
-            subjectCode = subjectCode.trim().uppercase().ifBlank { "CS301" },
+            subjectCode = subjectCode.trim().uppercase().ifBlank { "ECA" },
             facultyName = facultyName.trim(),
             title = cleanTitle,
             description = description.trim(),
@@ -733,7 +733,7 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         val idx = if (existingId != null) next.indexOfFirst { it.id == existingId } else -1
         val item = ExamItem(
             id = existingId ?: "exam_${UUID.randomUUID().toString().take(8)}",
-            subjectCode = subjectCode.trim().uppercase().ifBlank { "CS301" },
+            subjectCode = subjectCode.trim().uppercase().ifBlank { "ECA" },
             title = cleanTitle,
             examType = examType.ifBlank { "CIA-1" },
             examDateIso = examDateIso.trim().ifBlank { todayDateKey() },
@@ -815,7 +815,7 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             LabExperimentItem(
                 id = "lab_${UUID.randomUUID().toString().take(8)}",
-                subjectCode = subjectCode.trim().uppercase().ifBlank { "CS351L" },
+                subjectCode = subjectCode.trim().uppercase().ifBlank { "CS-L" },
                 subjectName = subjectName.trim().ifBlank { "Lab Course" },
                 number = number.coerceAtLeast(1),
                 title = cleanTitle,
@@ -1164,43 +1164,103 @@ class ClassTrackViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _uiState.update { it.copy(isSharingBusy = true, shareError = null) }
             val session = _uiState.value.supabaseSession
-            if (session != null && supabaseTimetable.isConfigured) {
-                supabaseTimetable.publishShareBundle(session, bundle)
-            }
             val updated = listOf(bundle) + currentUserBundles.filterNot { it.shareCode == code }
             prefsRepo.saveSharedBundles(updated, code)
-            _uiState.update { it.copy(isSharingBusy = false, statusToastMessage = "Generated share code $code") }
+
+            when {
+                session == null -> {
+                    _uiState.update {
+                        it.copy(
+                            isSharingBusy = false,
+                            shareError = "Saved on this device only. Sign in to Supabase on both devices so your phone can download $code.",
+                            statusToastMessage = "Generated local code $code",
+                        )
+                    }
+                }
+                !supabaseTimetable.isConfigured -> {
+                    _uiState.update {
+                        it.copy(
+                            isSharingBusy = false,
+                            shareError = "Saved on this device only. Connect Supabase to sync $code across devices.",
+                            statusToastMessage = "Generated local code $code",
+                        )
+                    }
+                }
+                else -> {
+                    val syncResult = supabaseTimetable.publishShareBundle(session, bundle)
+                    syncResult.onSuccess {
+                        _uiState.update {
+                            it.copy(
+                                isSharingBusy = false,
+                                shareError = null,
+                                statusToastMessage = "Synced $code to cloud! Enter it on your phone.",
+                            )
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isSharingBusy = false,
+                                shareError = "Saved locally only — ${err.localizedMessage ?: "cloud sync failed."}",
+                                statusToastMessage = "Generated local code $code",
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun importTimetableByCode(rawCode: String) {
         val code = rawCode.trim().uppercase()
         if (code.length < 4) {
-            _uiState.update { it.copy(shareError = "Enter a valid share code (e.g., ECE-S4-A9X2).") }
+            _uiState.update { it.copy(shareError = "Enter a valid share code (e.g., EEVLSIDT-25).") }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isSharingBusy = true, shareError = null) }
             val localMatch = _uiState.value.sharedBundles.find { it.shareCode.equals(code, ignoreCase = true) }
-            val bundle = localMatch ?: supabaseTimetable.fetchShareBundle(_uiState.value.supabaseSession, code)
-
-            if (bundle == null) {
-                _uiState.update {
-                    it.copy(
-                        isSharingBusy = false,
-                        shareError = "No timetable found for \"$code\". Try ECE-S4-A9X2 or generate a code first.",
-                    )
-                }
-            } else {
+            if (localMatch != null) {
                 _uiState.update {
                     it.copy(
                         isSharingBusy = false,
                         shareError = null,
                         pendingReplace = PendingTimetableReplace(
-                            sourceLabel = "Shared Batch ${bundle.shareCode} (${bundle.title})",
-                            newSubjects = bundle.subjects.map { s -> s.copy(attended = 0, total = 0, cancelledCount = 0) },
-                            newPeriods = bundle.periods,
+                            sourceLabel = "Shared Batch ${localMatch.shareCode} (${localMatch.title})",
+                            newSubjects = localMatch.subjects.map { s -> s.copy(attended = 0, total = 0, cancelledCount = 0) },
+                            newPeriods = localMatch.periods,
                         ),
+                    )
+                }
+                return@launch
+            }
+
+            val remoteResult = supabaseTimetable.fetchShareBundleResult(_uiState.value.supabaseSession, code)
+            remoteResult.onSuccess { bundle ->
+                if (bundle == null) {
+                    _uiState.update {
+                        it.copy(
+                            isSharingBusy = false,
+                            shareError = "No cloud timetable found for \"$code\". Make sure the code was generated while signed into Supabase.",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSharingBusy = false,
+                            shareError = null,
+                            pendingReplace = PendingTimetableReplace(
+                                sourceLabel = "Shared Batch ${bundle.shareCode} (${bundle.title})",
+                                newSubjects = bundle.subjects.map { s -> s.copy(attended = 0, total = 0, cancelledCount = 0) },
+                                newPeriods = bundle.periods,
+                            ),
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSharingBusy = false,
+                        shareError = err.localizedMessage ?: "Cloud lookup failed for \"$code\".",
                     )
                 }
             }

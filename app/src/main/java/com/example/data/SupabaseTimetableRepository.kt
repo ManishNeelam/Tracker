@@ -57,16 +57,29 @@ class SupabaseTimetableRepository(
                 .build()
 
             httpClient.newCall(request).execute().use { res ->
-                if (!res.isSuccessful) error("Supabase sync failed (${res.code})")
+                if (!res.isSuccessful) {
+                    val detail = res.body?.string().orEmpty().take(120)
+                    val msg = if (res.code == 404 || "shared_timetables" in detail) {
+                        "shared_timetables table not found. Run supabase/schema.sql in Supabase SQL Editor."
+                    } else {
+                        "Supabase sync failed (${res.code})."
+                    }
+                    error(msg)
+                }
             }
         }
     }
 
-    suspend fun fetchShareBundle(
+    suspend fun fetchShareBundleResult(
         session: SupabaseSession?,
         code: String,
-    ): SharedTimetableBundle? = withContext(Dispatchers.IO) {
-        if (!isConfigured || session == null) return@withContext null
+    ): Result<SharedTimetableBundle?> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase isn't configured on this device."))
+        }
+        if (session == null) {
+            return@withContext Result.failure(IllegalStateException("Sign in with Supabase to import codes from other devices."))
+        }
         runCatching {
             val clean = code.trim().uppercase()
             val request = Request.Builder()
@@ -77,15 +90,30 @@ class SupabaseTimetableRepository(
                 .build()
 
             httpClient.newCall(request).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                val arr = JSONArray(res.body?.string().orEmpty())
+                val body = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = if (res.code == 404 || "shared_timetables" in body) {
+                        "shared_timetables table missing in Supabase. Run supabase/schema.sql in your SQL Editor."
+                    } else if (res.code == 401) {
+                        "Session expired. Sign out and sign back in to Supabase."
+                    } else {
+                        "Cloud lookup failed (${res.code})."
+                    }
+                    error(msg)
+                }
+                val arr = JSONArray(body)
                 if (arr.length() == 0) return@use null
                 val row = arr.getJSONObject(0)
                 val payload = row.optJSONObject("payload_json") ?: return@use null
                 deserializeBundle(payload, row.optString("share_code", clean))
             }
-        }.getOrNull()
+        }
     }
+
+    suspend fun fetchShareBundle(
+        session: SupabaseSession?,
+        code: String,
+    ): SharedTimetableBundle? = fetchShareBundleResult(session, code).getOrNull()
 
     private fun serializeBundle(b: SharedTimetableBundle): JSONObject {
         val subs = JSONArray()
@@ -112,6 +140,7 @@ class SupabaseTimetableRepository(
                     .put("endTime", p.endTime)
                     .put("room", p.room)
                     .put("periodType", p.periodType)
+                    .put("facultyOverride", p.facultyOverride)
             )
         }
         return JSONObject()
@@ -156,6 +185,7 @@ class SupabaseTimetableRepository(
                         endTime = o.optString("endTime", "09:55"),
                         room = o.optString("room", ""),
                         periodType = o.optString("periodType", "Lecture"),
+                        facultyOverride = o.optString("facultyOverride", ""),
                     )
                 )
             }

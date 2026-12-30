@@ -94,7 +94,7 @@ fun SubjectEditorDialog(
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.uppercase(); errorMsg = null },
-                    label = { Text("Subject Code (e.g. CS301)") },
+                    label = { Text("Subject Code (e.g. ECA)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("subject_code_input"),
                 )

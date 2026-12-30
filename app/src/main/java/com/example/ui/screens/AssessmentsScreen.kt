@@ -332,7 +332,7 @@ fun AssessmentsScreen(
     if (showAssignmentDialog) {
         AssignmentEditorDialog(
             existing = editingAssignment,
-            subjectCodes = uiState.effectiveSubjects.map { it.code }.ifEmpty { listOf("CS301") },
+            subjectCodes = uiState.effectiveSubjects.map { it.code }.ifEmpty { listOf("ECA") },
             onDismiss = { showAssignmentDialog = false },
             onSave = { id, code, faculty, title, desc, dueIso, prio, status ->
                 onSaveAssignment(id, code, faculty, title, desc, dueIso, prio, status)
@@ -345,7 +345,7 @@ fun AssessmentsScreen(
     if (showExamDialog) {
         ExamEditorDialog(
             existing = editingExam,
-            subjectCodes = uiState.effectiveSubjects.map { it.code }.ifEmpty { listOf("CS301") },
+            subjectCodes = uiState.effectiveSubjects.map { it.code }.ifEmpty { listOf("ECA") },
             onDismiss = { showExamDialog = false },
             onSave = { id, code, title, type, dateIso, room, max, obt ->
                 onSaveExam(id, code, title, type, dateIso, room, max, obt)
